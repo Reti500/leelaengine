@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Leela Web Widget Example</title>
+    <style>
+      body {
+        font-family: system-ui, -apple-system, sans-serif;
+        max-width: 680px;
+        margin: 4rem auto;
+        padding: 0 1.5rem;
+        line-height: 1.6;
+        color: #14111b;
+        background: #faf9f6;
+      }
+      code {
+        background: #ece8f3;
+        padding: 0.15rem 0.35rem;
+        border-radius: 4px;
+        font-size: 0.9em;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Leela Web Widget (1-line embed)</h1>
+    <p>
+      Replace <code>ch_your_channel_id</code> below with your public channel ID from the Leela
+      console (<strong>Connections &rarr; Channels &amp; Widget</strong>).
+    </p>
+    <p>
+      The widget runs inside an isolated Shadow DOM with SSE streaming and never exposes
+      server-side API keys (<code>lk_live_</code>).
+    </p>
+
+    <script
+      src="https://leela.softwaregambit.com/widget.js"
+      data-channel="ch_your_channel_id"
+      async
+    ></script>
+  </body>
+</html>
