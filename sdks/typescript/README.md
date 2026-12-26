@@ -100,3 +100,22 @@ npm run typecheck
 npm run build
 npm test
 ```
+
+## Releasing & npm Publishing (`ts-vX.Y.Z`)
+
+The [`.github/workflows/release-ts.yml`](../../.github/workflows/release-ts.yml) workflow supports **three safe triggers**:
+
+1. **Bump `"version": "X.Y.Z"` in [`package.json`](./package.json)** and push to `main`.
+2. **Add a commit marker** in a commit touching `sdks/typescript/`: `[release-ts:patch]`, `[release-ts:minor]`, or `[release-ts:major]`.
+3. **Run manually** via GitHub Actions (`workflow_dispatch`) with `patch` / `minor` / `major` / `from_package_json` and optional `dry_run`.
+
+Before tagging and publishing, the workflow enforces 4 guards: `main` branch only, tag `ts-vX.Y.Z` must not already exist, real changes under `sdks/typescript/` beyond the version line since the last tag, and passing `typecheck`, `build` (ESM + `.d.ts` + CJS), `npm test`, and `npm pack` (bundling root `LICENSE`).
+
+### One-Time npm Setup
+
+1. Create an account on [npmjs.com](https://www.npmjs.com) with **2FA** enabled, and create the free **`leelaengine`** organization.
+2. In GitHub → **Settings → Environments**, create an environment named **`npm`**.
+3. Choose either authentication method:
+   - **Trusted Publishing (OIDC — recommended, no token):** after creating/configuring `@leelaengine/sdk` on npmjs.com, link GitHub repository `Reti500/leelaengine`, workflow `release-ts.yml`, and environment `npm`.
+   - **Token fallback (also works for first publish):** create a granular npm access token with publish permission and save it as secret **`NPM_TOKEN`** inside the GitHub **`npm`** environment.
+4. Run **Actions → Release TypeScript SDK → Run workflow → `from_package_json`** (optionally test with `dry_run: true` first).

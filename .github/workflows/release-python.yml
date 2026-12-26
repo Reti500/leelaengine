@@ -1,0 +1,303 @@
+name: Release Python SDK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "sdks/python/**"
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Release version strategy"
+        type: choice
+        required: true
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+          - from_pyproject
+      dry_run:
+        description: "Validate, test, and build dist without tagging or publishing to PyPI"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: release-python-sdk
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Validate, Tag & Build sdks/python
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    outputs:
+      should_release: ${{ steps.plan.outputs.should_release }}
+      dry_run: ${{ steps.plan.outputs.dry_run }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+
+    steps:
+      - name: Checkout repository (full history & tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - name: Determine release trigger and target version
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_BUMP: ${{ inputs.bump }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          read_pyproject_version() {
+            python3 - <<'PY'
+          import pathlib, re, sys
+          text = pathlib.Path("sdks/python/pyproject.toml").read_text(encoding="utf-8")
+          m = re.search(r'^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$', text, re.M)
+          if not m:
+              sys.exit("Could not find clean SemVer version = \"X.Y.Z\" in sdks/python/pyproject.toml")
+          print(m.group(1))
+          PY
+          }
+
+          bump_semver() {
+            local base="$1"
+            local mode="$2"
+            IFS='.' read -r major minor patch <<< "$base"
+            case "$mode" in
+              major) echo "$((major + 1)).0.0" ;;
+              minor) echo "${major}.$((minor + 1)).0" ;;
+              patch) echo "${major}.${minor}.$((patch + 1))" ;;
+              *)
+                echo "::error::Invalid bump mode: $mode"
+                exit 1
+                ;;
+            esac
+          }
+
+          assert_semver() {
+            local ver="$1"
+            if [[ ! "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Invalid SemVer version '$ver'. Expected X.Y.Z (no leading 'v')."
+              exit 1
+            fi
+          }
+
+          last_tag="$(git tag --list 'py-v*' --sort=-v:refname | head -n 1 || true)"
+          if [[ -n "$last_tag" ]]; then
+            base_ver="${last_tag#py-v}"
+          else
+            base_ver="0.0.0"
+          fi
+
+          file_ver="$(read_pyproject_version)"
+          assert_semver "$file_ver"
+
+          should_release="false"
+          next_ver=""
+          reason=""
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            should_release="true"
+            if [[ "$INPUT_BUMP" == "from_pyproject" ]]; then
+              next_ver="$file_ver"
+              reason="manual dispatch (from sdks/python/pyproject.toml)"
+            else
+              next_ver="$(bump_semver "$base_ver" "$INPUT_BUMP")"
+              reason="manual dispatch (bump=$INPUT_BUMP)"
+            fi
+          else
+            commit_msg="$(git log -1 --pretty=%B "$HEAD_SHA")"
+            commit_subject="$(git log -1 --pretty=%s "$HEAD_SHA")"
+
+            # Prevent infinite self-trigger loops
+            if [[ "$commit_subject" == "chore(python): release py-v"* ]]; then
+              echo "Skipping release commit itself: $commit_subject"
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            # Signal A: version = "..." changed in sdks/python/pyproject.toml
+            version_changed="false"
+            if [[ -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+              if git diff "$BEFORE_SHA" "$HEAD_SHA" -- sdks/python/pyproject.toml | grep -qE '^\+version[[:space:]]*='; then
+                version_changed="true"
+              fi
+            fi
+
+            if [[ "$version_changed" == "true" ]]; then
+              should_release="true"
+              next_ver="$file_ver"
+              reason="sdks/python/pyproject.toml updated to $file_ver"
+            # Signal B: explicit commit marker [release-python:patch|minor|major]
+            elif [[ "$commit_msg" =~ \[release-python:(patch|minor|major)\] ]]; then
+              bump_mode="${BASH_REMATCH[1]}"
+              should_release="true"
+              next_ver="$(bump_semver "$base_ver" "$bump_mode")"
+              reason="commit marker [release-python:$bump_mode]"
+            else
+              echo "No release trigger found (pyproject.toml version unchanged and no [release-python:*] marker)."
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          assert_semver "$next_ver"
+          tag="py-v${next_ver}"
+
+          # Guard 1: Tag must not already exist
+          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+            echo "::error::Tag ${tag} already exists. Bump version and retry."
+            exit 1
+          fi
+
+          # Guard 2: Require real changes under sdks/python/ beyond just version line since last tag
+          if [[ -n "$last_tag" ]]; then
+            changed_files="$(git diff --name-only "${last_tag}..${HEAD_SHA}" -- sdks/python/ || true)"
+            non_pyproject="$(echo "$changed_files" | grep -vx 'sdks/python/pyproject.toml' || true)"
+            other_pyproject_diff="$(git diff "${last_tag}..${HEAD_SHA}" -- sdks/python/pyproject.toml | grep -E '^[+-][^+-]' | grep -vE '^[+-]version[[:space:]]*=' || true)"
+            if [[ -z "$non_pyproject" && -z "$other_pyproject_diff" ]]; then
+              echo "::error::No code/doc changes detected under sdks/python/ since ${last_tag} (only version changed)."
+              exit 1
+            fi
+          fi
+
+          echo "should_release=${should_release}" >> "$GITHUB_OUTPUT"
+          echo "last_tag=${last_tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${next_ver}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "file_ver=${file_ver}" >> "$GITHUB_OUTPUT"
+          echo "reason=${reason}" >> "$GITHUB_OUTPUT"
+          echo "dry_run=${INPUT_DRY_RUN:-false}" >> "$GITHUB_OUTPUT"
+
+          echo "Release plan: ${tag} (from '${last_tag:-none}') — reason: ${reason} — dry_run=${INPUT_DRY_RUN:-false}"
+
+      - name: Setup Python 3.12
+        if: steps.plan.outputs.should_release == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Guard — lint, test & prepare build version
+        if: steps.plan.outputs.should_release == 'true'
+        env:
+          NEXT_VER: ${{ steps.plan.outputs.version }}
+          FILE_VER: ${{ steps.plan.outputs.file_ver }}
+        run: |
+          set -euo pipefail
+          if [[ "$FILE_VER" != "$NEXT_VER" ]]; then
+            python3 - <<'PY'
+          import os, pathlib, re
+          next_ver = os.environ["NEXT_VER"]
+          path = pathlib.Path("sdks/python/pyproject.toml")
+          text = path.read_text(encoding="utf-8")
+          updated, count = re.subn(
+              r'^version\s*=\s*"[0-9]+\.[0-9]+\.[0-9]+"\s*$',
+              f'version = "{next_ver}"',
+              text,
+              count=1,
+              flags=re.M,
+          )
+          if count != 1:
+              raise SystemExit("Failed to update version in sdks/python/pyproject.toml")
+          path.write_text(updated, encoding="utf-8")
+          PY
+          fi
+
+          python -m pip install --upgrade pip build twine
+          python -m pip install -e "./sdks/python[dev]"
+
+          ruff check sdks/python
+          pytest sdks/python/tests -v
+
+      - name: Build sdist & wheel and verify metadata
+        if: steps.plan.outputs.should_release == 'true'
+        run: |
+          set -euo pipefail
+          cp LICENSE sdks/python/LICENSE
+          rm -rf sdks/python/dist
+          python -m build sdks/python
+          twine check sdks/python/dist/*
+          rm -f sdks/python/LICENSE
+
+      - name: Upload dist artifact for PyPI publish job
+        if: steps.plan.outputs.should_release == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: sdks/python/dist/*
+          if-no-files-found: error
+
+      - name: Sync pyproject.toml, create tag & push
+        if: steps.plan.outputs.should_release == 'true' && steps.plan.outputs.dry_run != 'true'
+        env:
+          NEXT_VER: ${{ steps.plan.outputs.version }}
+          FILE_VER: ${{ steps.plan.outputs.file_ver }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          REASON: ${{ steps.plan.outputs.reason }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [[ "$FILE_VER" != "$NEXT_VER" ]]; then
+            git add sdks/python/pyproject.toml
+            git commit -m "chore(python): release ${TAG} [skip ci]"
+            git push origin HEAD:main
+          fi
+
+          git tag -a "$TAG" -m "Release ${TAG} (${REASON})"
+          git push origin "$TAG"
+
+      - name: Create GitHub Release
+        if: steps.plan.outputs.should_release == 'true' && steps.plan.outputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXT_VER: ${{ steps.plan.outputs.version }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          LAST_TAG: ${{ steps.plan.outputs.last_tag }}
+        run: |
+          set -euo pipefail
+          notes_args=(--generate-notes)
+          if [[ -n "$LAST_TAG" ]]; then
+            notes_args+=(--notes-start-tag "$LAST_TAG")
+          fi
+          gh release create "$TAG" \
+            --title "Python SDK v${NEXT_VER}" \
+            "${notes_args[@]}" \
+            --notes "Install: \`pip install leela-sdk==${NEXT_VER}\` (or \`uv add leela-sdk==${NEXT_VER}\`)"
+
+      - name: Dry-run summary
+        if: steps.plan.outputs.should_release == 'true' && steps.plan.outputs.dry_run == 'true'
+        run: |
+          echo "Dry run complete: validated, tested, and built ${{ steps.plan.outputs.tag }} (${{ steps.plan.outputs.reason }}). No tag or PyPI upload performed."
+
+  publish-pypi:
+    name: Publish to PyPI (Trusted Publishing)
+    needs: release
+    if: needs.release.outputs.should_release == 'true' && needs.release.outputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/leela-sdk
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Download dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: dist/
+
+      - name: Publish package distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1

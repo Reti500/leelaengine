@@ -79,3 +79,25 @@ pip install -e ".[dev]"
 ruff check .
 pytest -v
 ```
+
+## Releasing & PyPI Trusted Publishing (`py-vX.Y.Z`)
+
+The [`.github/workflows/release-python.yml`](../../.github/workflows/release-python.yml) workflow supports **three safe triggers**:
+
+1. **Bump `version = "X.Y.Z"` in [`pyproject.toml`](./pyproject.toml)** and push to `main`.
+2. **Add a commit marker** in a commit touching `sdks/python/`: `[release-python:patch]`, `[release-python:minor]`, or `[release-python:major]`.
+3. **Run manually** via GitHub Actions (`workflow_dispatch`) with `patch` / `minor` / `major` / `from_pyproject` and optional `dry_run`.
+
+Before tagging and publishing via OIDC (no stored PyPI API tokens), the workflow enforces 4 guards: `main` branch only, tag `py-vX.Y.Z` must not already exist, real changes under `sdks/python/` beyond the version line since the last tag, and passing `ruff check`, `pytest -v`, `python -m build`, and `twine check`.
+
+### One-Time Trusted Publisher Setup (Option B)
+
+1. Create an account on [pypi.org](https://pypi.org) and enable **2FA**.
+2. Go to **Account → Publishing → Add a new pending publisher** and enter:
+   - **PyPI Project Name:** `leela-sdk`
+   - **Owner:** `Reti500`
+   - **Repository name:** `leelaengine`
+   - **Workflow name:** `release-python.yml`
+   - **Environment name:** `pypi`
+3. In GitHub → **Settings → Environments**, create an environment named **`pypi`**.
+4. Run **Actions → Release Python SDK → Run workflow → `from_pyproject`** (optionally test with `dry_run: true` first).
