@@ -31,7 +31,7 @@ flowchart LR
 
 | Language | Path | Target Package | Auth Mode | SSE Streaming | Status |
 | :--- | :--- | :--- | :--- | :---: | :---: |
-| **TypeScript / JS** | [`sdks/typescript`](./sdks/typescript) | `@leelaengine/sdk` (npm) | Server (`lk_live_` / `lk_test_`) & Client (`lk_pub_`) | Yes | Planned |
+| **TypeScript / JS** | [`sdks/typescript`](./sdks/typescript) | `@leelaengine/sdk` (npm) | Server (`lk_live_` / `lk_test_`) & Client (`lk_pub_`) | Yes | Beta (in repo) |
 | **Python** | [`sdks/python`](./sdks/python) | `leela-sdk` (PyPI / `pip` / `uv`) | Server (`lk_live_` / `lk_test_`) | Yes | Planned |
 | **Kotlin (Android & KMP)** | [`sdks/kotlin`](./sdks/kotlin) | `leela-kotlin` (Maven / JitPack) | Client (`lk_pub_` / Proxy) | Yes (`Flow`) | Planned |
 | **Flutter / Dart** | [`sdks/flutter`](./sdks/flutter) | `leela_flutter` (pub.dev) | Client (`lk_pub_` / Proxy) | Yes (`Stream`) | Planned |

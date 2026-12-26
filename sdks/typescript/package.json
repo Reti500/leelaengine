@@ -1,0 +1,57 @@
+{
+  "name": "@leelaengine/sdk",
+  "version": "0.1.0",
+  "description": "Official zero-dependency TypeScript/JavaScript SDK for Leela — the production AI backend for chatbots, RAG, Zero-DB tools, HITL approvals, SSE streaming, and signed webhooks.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "homepage": "https://leela.softwaregambit.com/docs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Reti500/leelaengine.git",
+    "directory": "sdks/typescript"
+  },
+  "bugs": {
+    "url": "https://github.com/Reti500/leelaengine/issues"
+  },
+  "keywords": [
+    "leela",
+    "ai-backend",
+    "rag",
+    "agents",
+    "chatbot",
+    "sse",
+    "webhooks",
+    "typescript",
+    "sdk"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/esm/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/esm/index.d.ts",
+      "import": "./dist/esm/index.js",
+      "require": "./dist/cjs/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build:esm": "tsc -p tsconfig.esm.json",
+    "build:cjs": "tsc -p tsconfig.cjs.json && node -e \"const fs=require('fs');fs.mkdirSync('dist/cjs',{recursive:true});fs.writeFileSync('dist/cjs/package.json',JSON.stringify({type:'commonjs'},null,2)+'\\n');\"",
+    "build": "npm run build:esm && npm run build:cjs",
+    "typecheck": "tsc -p tsconfig.esm.json --noEmit",
+    "test": "node --test tests/*.test.ts"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "^5.9.0"
+  }
+}
