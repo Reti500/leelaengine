@@ -1,20 +1,101 @@
-# `sdks/go` — Go SDK
+# `sdks/go` — Go SDK (`package leela`)
 
-**Status:** Planned (`go-v0.1.0`) · **Target Import:** `github.com/Reti500/leelaengine/sdks/go`
+**Status:** Beta (in repo) · **Module:** `github.com/Reti500/leelaengine/sdks/go` · **External deps:** `0`
 
-Zero-dependency Go client built on the standard library (`net/http`, `context`, `encoding/json`) for high-throughput backend services.
+Zero-dependency Go client built strictly on the standard library (`net/http`, `context`, `encoding/json`, `crypto/hmac`) targeting **Go 1.22+**.
 
-## Auth Mode
+## Two Explicit Auth Modes
 
-- **Server-side only:** uses `X-API-Key: lk_live_...` or `lk_test_...`. Never expose server keys to end-user clients.
+- **Server (`leela.NewClient`):** uses `X-API-Key: lk_live_...` or `lk_test_...` for full API access (agents, RAG, HITL approvals, models, best practices, webhook verification). Rejects `lk_pub_` keys.
+- **Client / Public (`leela.NewPublicChatClient`):** uses `X-Public-Key: lk_pub_...` scoped to `/api/v1/public/chat*`, or routes through your own backend proxy. Rejects `lk_live_`, `lk_test_`, and `lk_mcp_` keys.
 
-## Planned v0.1 Scope
+## Quickstart (`NewClient`)
 
-- `Client.Invoke(ctx, req)`
-- `Client.Stream(ctx, req)` (SSE event callback / channel)
-- `Client.RAGQuery(ctx, req)` & `Client.RAGIngest(ctx, req)`
-- `Client.ListModels(ctx)` & `Client.BestPractices(ctx, lang)`
-- `webhooks.VerifySignature(secret, headers, rawBody)` (Standard Webhooks HMAC-SHA256)
-- Optimized defaults (`enable_google_search: false`, `enable_session_memory: true` when `session_id` is set)
+```go
+package main
 
-Until published, use the REST examples in [`../../examples/curl-quickstart`](../../examples/curl-quickstart).
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	leela "github.com/Reti500/leelaengine/sdks/go"
+)
+
+func main() {
+	client, err := leela.NewClient(os.Getenv("LEELA_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// Optimized defaults are applied automatically:
+	// - EnableGoogleSearch: false (unless explicitly passed)
+	// - EnableSessionMemory: true when SessionID is set without History
+	reply, err := client.Agents.Invoke(context.Background(), leela.AgentInvokeRequest{
+		Prompt:        "What is the status of order PED-4821?",
+		AgentID:       "soporte-pedidos",
+		Model:         "gemini-2.5-flash",
+		SessionID:     "usr_42",
+		ClientContext: map[string]any{"screen": "orders_detail", "order_id": "PED-4821"},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Println(reply.Summary)
+}
+```
+
+### Streaming (SSE)
+
+```go
+stream, err := client.Agents.Stream(ctx, leela.AgentInvokeRequest{
+	Prompt:    "Summarize our return policy.",
+	AgentID:   "soporte-pedidos",
+	SessionID: "usr_42",
+})
+if err != nil {
+	log.Fatal(err)
+}
+defer stream.Close()
+
+for stream.Next() {
+	evt := stream.Event()
+	fmt.Println(evt.Event, evt.Data)
+}
+if err := stream.Err(); err != nil {
+	log.Fatal(err)
+}
+```
+
+### Webhook Signature Verification (Standard Webhooks HMAC-SHA256)
+
+```go
+ok := leela.VerifyWebhookSignature(leela.VerifyWebhookOptions{
+	Secret:  os.Getenv("LEELA_WEBHOOK_SECRET"), // whsec_...
+	Payload: rawBody,
+	Headers: r.Header,
+})
+if !ok {
+	http.Error(w, "invalid signature", http.StatusUnauthorized)
+	return
+}
+```
+
+## Public Chat Client (`NewPublicChatClient`)
+
+```go
+chat, err := leela.NewPublicChatClient(
+	leela.WithPublicKey("lk_pub_your_channel_key"),
+	leela.WithChannelID("ch_your_channel_id"),
+)
+```
+
+## Local Development
+
+```bash
+cd sdks/go
+go vet ./...
+go test -race -v ./...
+```

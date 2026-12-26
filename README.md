@@ -35,7 +35,7 @@ flowchart LR
 | **Python** | [`sdks/python`](./sdks/python) | `leela-sdk` (PyPI / `pip` / `uv`) | Server (`lk_live_` / `lk_test_`) | Yes | Planned |
 | **Kotlin (Android & KMP)** | [`sdks/kotlin`](./sdks/kotlin) | `leela-kotlin` (Maven / JitPack) | Client (`lk_pub_` / Proxy) | Yes (`Flow`) | Planned |
 | **Flutter / Dart** | [`sdks/flutter`](./sdks/flutter) | `leela_flutter` (pub.dev) | Client (`lk_pub_` / Proxy) | Yes (`Stream`) | Planned |
-| **Go** | [`sdks/go`](./sdks/go) | `github.com/Reti500/leelaengine/sdks/go` | Server (`lk_live_` / `lk_test_`) | Yes | Planned |
+| **Go** | [`sdks/go`](./sdks/go) | `github.com/Reti500/leelaengine/sdks/go` | Server (`lk_live_` / `lk_test_`) & Client (`lk_pub_`) | Yes | Beta (in repo) |
 
 ### Important Key Security Rule
 
