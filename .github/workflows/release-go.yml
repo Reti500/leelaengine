@@ -1,0 +1,230 @@
+name: Release Go SDK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "sdks/go/**"
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Release version strategy"
+        type: choice
+        required: true
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+          - from_version_file
+      dry_run:
+        description: "Validate and compute next tag without pushing or creating release"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-go-sdk
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Validate & Release sdks/go
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Checkout repository (full history & tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - name: Determine release trigger and target version
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_BUMP: ${{ inputs.bump }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          # Helper: bump SemVer X.Y.Z
+          bump_semver() {
+            local base="$1"
+            local mode="$2"
+            IFS='.' read -r major minor patch <<< "$base"
+            case "$mode" in
+              major) echo "$((major + 1)).0.0" ;;
+              minor) echo "${major}.$((minor + 1)).0" ;;
+              patch) echo "${major}.${minor}.$((patch + 1))" ;;
+              *)
+                echo "::error::Invalid bump mode: $mode"
+                exit 1
+                ;;
+            esac
+          }
+
+          # Helper: validate clean SemVer
+          assert_semver() {
+            local ver="$1"
+            if [[ ! "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Invalid SemVer version '$ver'. Expected X.Y.Z (no leading 'v')."
+              exit 1
+            fi
+          }
+
+          last_tag="$(git tag --list 'sdks/go/v*' --sort=-v:refname | head -n 1 || true)"
+          if [[ -n "$last_tag" ]]; then
+            base_ver="${last_tag#sdks/go/v}"
+          else
+            base_ver="0.0.0"
+          fi
+
+          file_ver="$(tr -d '[:space:]' < sdks/go/VERSION)"
+          assert_semver "$file_ver"
+
+          should_release="false"
+          next_ver=""
+          reason=""
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            should_release="true"
+            if [[ "$INPUT_BUMP" == "from_version_file" ]]; then
+              next_ver="$file_ver"
+              reason="manual dispatch (from sdks/go/VERSION)"
+            else
+              next_ver="$(bump_semver "$base_ver" "$INPUT_BUMP")"
+              reason="manual dispatch (bump=$INPUT_BUMP)"
+            fi
+          else
+            commit_msg="$(git log -1 --pretty=%B "$HEAD_SHA")"
+            commit_subject="$(git log -1 --pretty=%s "$HEAD_SHA")"
+
+            # Prevent infinite self-trigger loops
+            if [[ "$commit_subject" == "chore(go): release sdks/go/v"* ]]; then
+              echo "Skipping release commit itself: $commit_subject"
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            # Signal A: sdks/go/VERSION changed in this push
+            version_changed="false"
+            if [[ -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+              if git diff --name-only "$BEFORE_SHA" "$HEAD_SHA" | grep -qx 'sdks/go/VERSION'; then
+                version_changed="true"
+              fi
+            fi
+
+            if [[ "$version_changed" == "true" ]]; then
+              should_release="true"
+              next_ver="$file_ver"
+              reason="sdks/go/VERSION updated to $file_ver"
+            # Signal B: explicit commit marker [release-go:patch|minor|major]
+            elif [[ "$commit_msg" =~ \[release-go:(patch|minor|major)\] ]]; then
+              bump_mode="${BASH_REMATCH[1]}"
+              should_release="true"
+              next_ver="$(bump_semver "$base_ver" "$bump_mode")"
+              reason="commit marker [release-go:$bump_mode]"
+            else
+              echo "No release trigger found (sdks/go/VERSION unchanged and no [release-go:*] marker)."
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          assert_semver "$next_ver"
+          tag="sdks/go/v${next_ver}"
+
+          # Guard 1: Tag must not already exist (Go module tags are immutable)
+          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+            echo "::error::Tag ${tag} already exists. Bump version and retry."
+            exit 1
+          fi
+
+          # Guard 2: Require real changes under sdks/go/ since previous tag (excluding VERSION)
+          if [[ -n "$last_tag" ]]; then
+            real_changes="$(git diff --name-only "${last_tag}..${HEAD_SHA}" -- sdks/go/ | grep -vx 'sdks/go/VERSION' || true)"
+            if [[ -z "$real_changes" ]]; then
+              echo "::error::No code/doc changes detected under sdks/go/ since ${last_tag} (only VERSION changed)."
+              exit 1
+            fi
+            echo "Detected changes under sdks/go/ since ${last_tag}:"
+            echo "$real_changes"
+          fi
+
+          echo "should_release=${should_release}" >> "$GITHUB_OUTPUT"
+          echo "last_tag=${last_tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${next_ver}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "file_ver=${file_ver}" >> "$GITHUB_OUTPUT"
+          echo "reason=${reason}" >> "$GITHUB_OUTPUT"
+          echo "dry_run=${INPUT_DRY_RUN:-false}" >> "$GITHUB_OUTPUT"
+
+          echo "Release plan: ${tag} (from '${last_tag:-none}') — reason: ${reason} — dry_run=${INPUT_DRY_RUN:-false}"
+
+      - name: Setup Go 1.22
+        if: steps.plan.outputs.should_release == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Guard — go vet & go test -race
+        if: steps.plan.outputs.should_release == 'true'
+        working-directory: sdks/go
+        run: |
+          go vet ./...
+          go test -race -v ./...
+
+      - name: Sync sdks/go/VERSION, create tag & push
+        if: steps.plan.outputs.should_release == 'true' && steps.plan.outputs.dry_run != 'true'
+        env:
+          NEXT_VER: ${{ steps.plan.outputs.version }}
+          FILE_VER: ${{ steps.plan.outputs.file_ver }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          REASON: ${{ steps.plan.outputs.reason }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [[ "$FILE_VER" != "$NEXT_VER" ]]; then
+            printf '%s\n' "$NEXT_VER" > sdks/go/VERSION
+            git add sdks/go/VERSION
+            git commit -m "chore(go): release ${TAG} [skip ci]"
+            git push origin HEAD:main
+          fi
+
+          git tag -a "$TAG" -m "Release ${TAG} (${REASON})"
+          git push origin "$TAG"
+
+      - name: Create GitHub Release & warm Go module proxy
+        if: steps.plan.outputs.should_release == 'true' && steps.plan.outputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXT_VER: ${{ steps.plan.outputs.version }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          LAST_TAG: ${{ steps.plan.outputs.last_tag }}
+        run: |
+          set -euo pipefail
+          notes_args=(--generate-notes)
+          if [[ -n "$LAST_TAG" ]]; then
+            notes_args+=(--notes-start-tag "$LAST_TAG")
+          fi
+          gh release create "$TAG" \
+            --title "Go SDK v${NEXT_VER}" \
+            "${notes_args[@]}" \
+            --notes "Install: \`go get github.com/Reti500/leelaengine/sdks/go@v${NEXT_VER}\`"
+
+          # Best-effort warmup so pkg.go.dev picks up the new submodule version quickly
+          GOPROXY=https://proxy.golang.org go list -m "github.com/Reti500/leelaengine/sdks/go@v${NEXT_VER}" || true
+
+      - name: Dry-run summary
+        if: steps.plan.outputs.should_release == 'true' && steps.plan.outputs.dry_run == 'true'
+        run: |
+          echo "Dry run complete: validated ${GITHUB_SHA} and would release ${{ steps.plan.outputs.tag }} (${{ steps.plan.outputs.reason }})."

@@ -99,3 +99,13 @@ cd sdks/go
 go vet ./...
 go test -race -v ./...
 ```
+
+## Releasing (`sdks/go/vX.Y.Z`)
+
+Go submodule tags must use the `sdks/go/vX.Y.Z` prefix (immutable once cached by `proxy.golang.org`). The [`.github/workflows/release-go.yml`](../../.github/workflows/release-go.yml) workflow supports **three safe triggers**:
+
+1. **Bump [`VERSION`](./VERSION)** (e.g. `0.1.0` → `0.1.1`) and push to `main`.
+2. **Add a commit marker** in a commit touching `sdks/go/`: `[release-go:patch]`, `[release-go:minor]`, or `[release-go:major]`.
+3. **Run manually** via GitHub Actions (`workflow_dispatch`) with `patch` / `minor` / `major` / `from_version_file` and optional `dry_run`.
+
+Before tagging, the workflow enforces 4 guards: `main` branch only, tag must not already exist, real changes under `sdks/go/` since the last tag, and passing `go vet ./...` + `go test -race -v ./...`. It then creates the GitHub Release and warms `proxy.golang.org`.

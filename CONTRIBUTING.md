@@ -28,7 +28,7 @@ Each SDK versions independently with a prefixed Git tag:
 | Python | `py-v0.1.0` |
 | Kotlin (Android & KMP) | `kotlin-v0.1.0` |
 | Flutter / Dart | `flutter-v0.1.0` |
-| Go | `go-v0.1.0` |
+| Go | `sdks/go/v0.1.0` |
 
 ## Pull Request Checklist
 
