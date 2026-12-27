@@ -109,6 +109,9 @@ export interface AgentInvokeResponse {
   total_tokens: number;
   total_thoughts_tokens?: number;
   context_token_breakdown?: Record<string, number>;
+  handoff_requested?: boolean;
+  handoff_reason?: string | null;
+  paused_for_human?: boolean;
 }
 
 export interface AgentStreamEvent<T = Record<string, unknown>> {
@@ -263,8 +266,91 @@ export interface PublicChatResponse {
   session_id: string;
   sources: PublicChatSource[];
   hitl_pending: boolean;
+  handoff_requested?: boolean;
+  paused_for_human?: boolean;
   total_tokens: number;
   show_branding: boolean;
+}
+
+export type HandoffStatus = "ai" | "waiting_human" | "human_active" | string;
+
+export interface ChatSessionMessage {
+  id: string;
+  role: "user" | "assistant" | "human" | string;
+  content: string;
+  sender_name?: string | null;
+  created_at: string;
+}
+
+export interface ChatSessionState {
+  tenant_id: string;
+  project_id: string;
+  session_id: string;
+  handoff_status: HandoffStatus;
+  is_ai_paused: boolean;
+  ai_paused_until?: string | null;
+  pause_reason?: string | null;
+  assigned_to?: string | null;
+  channel_type?: string | null;
+  channel_id?: string | null;
+  external_contact_id?: string | null;
+  updated_at?: string | null;
+  messages: ChatSessionMessage[];
+}
+
+export interface PausedSessionsResponse {
+  sessions: ChatSessionState[];
+  count: number;
+}
+
+export interface SessionScopeParams {
+  project_id?: string;
+  tenant_id?: string;
+}
+
+export interface ListPausedSessionsParams extends SessionScopeParams {
+  limit?: number;
+}
+
+export interface SessionPauseRequest {
+  duration_minutes?: number;
+  reason?: string;
+  assigned_to?: string;
+}
+
+export interface SessionHumanReplyRequest {
+  message: string;
+  sender_name?: string;
+  extend_pause_minutes?: number;
+}
+
+export interface SessionHumanReplyResponse {
+  session: ChatSessionState;
+  message?: ChatSessionMessage | null;
+  delivered_to_channel: boolean;
+  delivery_error?: string | null;
+}
+
+export interface PublicChatUpdateMessage {
+  id: string;
+  role: string;
+  content: string;
+  sender_name?: string | null;
+  created_at: string;
+}
+
+export interface PublicChatUpdatesParams {
+  visitor_id?: string;
+  channel_id?: string;
+  since?: string;
+}
+
+export interface PublicChatUpdatesResponse {
+  session_id: string;
+  handoff_status: HandoffStatus;
+  is_ai_paused: boolean;
+  ai_paused_until?: string | null;
+  messages: PublicChatUpdateMessage[];
 }
 
 export interface PublicChatStreamEvent {

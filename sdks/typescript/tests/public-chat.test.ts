@@ -74,4 +74,45 @@ describe("LeelaPublicChatClient", () => {
     assert.equal(events[1]?.data.text, "Hola ");
     assert.equal(events[2]?.data.summary, "Hola mundo");
   });
+
+  it("polls human replies via getUpdates", async () => {
+    const urls: string[] = [];
+    const client = new LeelaPublicChatClient({
+      publicKey: "lk_pub_updates",
+      channelId: "ch_demo",
+      baseUrl: "https://api.example.com",
+      fetch: async (input) => {
+        urls.push(String(input));
+        return new Response(
+          JSON.stringify({
+            session_id: "vis_9",
+            handoff_status: "human_active",
+            is_ai_paused: true,
+            messages: [
+              {
+                id: "msg_1",
+                role: "human",
+                content: "Te atiende Ana",
+                sender_name: "Ana",
+                created_at: "2026-12-26T18:00:00Z",
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      },
+    });
+
+    const updates = await client.getUpdates({
+      visitor_id: "vis_9",
+      since: "2026-12-26T17:59:00Z",
+    });
+    assert.equal(updates.is_ai_paused, true);
+    assert.equal(updates.messages.length, 1);
+    assert.equal(updates.messages[0]?.sender_name, "Ana");
+    assert.equal(
+      urls[0],
+      "https://api.example.com/api/v1/public/chat/updates?visitor_id=vis_9&channel_id=ch_demo&since=2026-12-26T17%3A59%3A00Z"
+    );
+  });
 });

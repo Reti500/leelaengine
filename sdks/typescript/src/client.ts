@@ -15,8 +15,11 @@ import type {
   AgentInvokeResponse,
   AgentStreamEvent,
   BestPracticesResponse,
+  ChatSessionState,
   LeelaClientOptions,
+  ListPausedSessionsParams,
   ModelCatalogResponse,
+  PausedSessionsResponse,
   RagDocumentSummary,
   RagIngestRequest,
   RagIngestResponse,
@@ -24,6 +27,10 @@ import type {
   RagQueryRequest,
   RagQueryResponse,
   RequestOptions,
+  SessionHumanReplyRequest,
+  SessionHumanReplyResponse,
+  SessionPauseRequest,
+  SessionScopeParams,
 } from "./types.js";
 
 function withOptimizedInvokeDefaults(request: AgentInvokeRequest): AgentInvokeRequest {
@@ -65,6 +72,32 @@ export class LeelaClient {
       sessionId: string,
       options?: RequestOptions
     ) => Promise<Record<string, unknown>>;
+    listPausedSessions: (
+      params?: ListPausedSessionsParams,
+      options?: RequestOptions
+    ) => Promise<PausedSessionsResponse>;
+    getSessionState: (
+      sessionId: string,
+      params?: SessionScopeParams,
+      options?: RequestOptions
+    ) => Promise<ChatSessionState>;
+    pauseSession: (
+      sessionId: string,
+      request?: SessionPauseRequest,
+      params?: SessionScopeParams,
+      options?: RequestOptions
+    ) => Promise<ChatSessionState>;
+    resumeSession: (
+      sessionId: string,
+      params?: SessionScopeParams,
+      options?: RequestOptions
+    ) => Promise<ChatSessionState>;
+    sendHumanReply: (
+      sessionId: string,
+      request: SessionHumanReplyRequest,
+      params?: SessionScopeParams,
+      options?: RequestOptions
+    ) => Promise<SessionHumanReplyResponse>;
   };
 
   public readonly rag: {
@@ -166,6 +199,74 @@ export class LeelaClient {
         requestJson<Record<string, unknown>>(this.transport, {
           method: "DELETE",
           path: `/api/v1/agents/sessions/${encodeURIComponent(sessionId)}`,
+          options: reqOptions,
+        }),
+
+      listPausedSessions: (params, reqOptions) =>
+        requestJson<PausedSessionsResponse>(this.transport, {
+          method: "GET",
+          path: "/api/v1/agents/sessions/paused",
+          query: params
+            ? {
+                limit: params.limit,
+                project_id: params.project_id,
+                tenant_id: params.tenant_id,
+              }
+            : undefined,
+          options: reqOptions,
+        }),
+
+      getSessionState: (sessionId, params, reqOptions) =>
+        requestJson<ChatSessionState>(this.transport, {
+          method: "GET",
+          path: `/api/v1/agents/sessions/${encodeURIComponent(sessionId)}/state`,
+          query: params
+            ? {
+                project_id: params.project_id,
+                tenant_id: params.tenant_id,
+              }
+            : undefined,
+          options: reqOptions,
+        }),
+
+      pauseSession: (sessionId, request, params, reqOptions) =>
+        requestJson<ChatSessionState>(this.transport, {
+          method: "POST",
+          path: `/api/v1/agents/sessions/${encodeURIComponent(sessionId)}/pause`,
+          query: params
+            ? {
+                project_id: params.project_id,
+                tenant_id: params.tenant_id,
+              }
+            : undefined,
+          body: request ?? {},
+          options: reqOptions,
+        }),
+
+      resumeSession: (sessionId, params, reqOptions) =>
+        requestJson<ChatSessionState>(this.transport, {
+          method: "POST",
+          path: `/api/v1/agents/sessions/${encodeURIComponent(sessionId)}/resume`,
+          query: params
+            ? {
+                project_id: params.project_id,
+                tenant_id: params.tenant_id,
+              }
+            : undefined,
+          options: reqOptions,
+        }),
+
+      sendHumanReply: (sessionId, request, params, reqOptions) =>
+        requestJson<SessionHumanReplyResponse>(this.transport, {
+          method: "POST",
+          path: `/api/v1/agents/sessions/${encodeURIComponent(sessionId)}/human-reply`,
+          query: params
+            ? {
+                project_id: params.project_id,
+                tenant_id: params.tenant_id,
+              }
+            : undefined,
+          body: request,
           options: reqOptions,
         }),
     };

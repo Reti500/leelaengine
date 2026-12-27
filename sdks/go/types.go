@@ -76,6 +76,9 @@ type AgentInvokeResponse struct {
 	TotalTokens           int              `json:"total_tokens"`
 	TotalThoughtsTokens   int              `json:"total_thoughts_tokens,omitempty"`
 	ContextTokenBreakdown map[string]int   `json:"context_token_breakdown,omitempty"`
+	HandoffRequested      bool             `json:"handoff_requested,omitempty"`
+	HandoffReason         string           `json:"handoff_reason,omitempty"`
+	PausedForHuman        bool             `json:"paused_for_human,omitempty"`
 }
 
 // ActionConfirmRequest approves or rejects a pending HITL action.
@@ -227,12 +230,106 @@ type PublicChatSource struct {
 
 // PublicChatResponse is returned by POST /api/v1/public/chat.
 type PublicChatResponse struct {
-	Summary      string             `json:"summary"`
-	SessionID    string             `json:"session_id"`
-	Sources      []PublicChatSource `json:"sources"`
-	HITLPending  bool               `json:"hitl_pending"`
-	TotalTokens  int                `json:"total_tokens"`
-	ShowBranding bool               `json:"show_branding"`
+	Summary          string             `json:"summary"`
+	SessionID        string             `json:"session_id"`
+	Sources          []PublicChatSource `json:"sources"`
+	HITLPending      bool               `json:"hitl_pending"`
+	HandoffRequested bool               `json:"handoff_requested,omitempty"`
+	PausedForHuman   bool               `json:"paused_for_human,omitempty"`
+	TotalTokens      int                `json:"total_tokens"`
+	ShowBranding     bool               `json:"show_branding"`
+}
+
+// ChatSessionMessage represents a message in a live chat session.
+type ChatSessionMessage struct {
+	ID         string `json:"id"`
+	Role       string `json:"role"`
+	Content    string `json:"content"`
+	SenderName string `json:"sender_name,omitempty"`
+	CreatedAt  string `json:"created_at"`
+}
+
+// ChatSessionState captures live handoff state and recent messages of a session.
+type ChatSessionState struct {
+	TenantID          string               `json:"tenant_id"`
+	ProjectID         string               `json:"project_id"`
+	SessionID         string               `json:"session_id"`
+	HandoffStatus     string               `json:"handoff_status"`
+	IsAIPaused        bool                 `json:"is_ai_paused"`
+	AIPausedUntil     string               `json:"ai_paused_until,omitempty"`
+	PauseReason       string               `json:"pause_reason,omitempty"`
+	AssignedTo        string               `json:"assigned_to,omitempty"`
+	ChannelType       string               `json:"channel_type,omitempty"`
+	ChannelID         string               `json:"channel_id,omitempty"`
+	ExternalContactID string               `json:"external_contact_id,omitempty"`
+	UpdatedAt         string               `json:"updated_at,omitempty"`
+	Messages          []ChatSessionMessage `json:"messages"`
+}
+
+// PausedSessionsResponse is returned by GET /api/v1/agents/sessions/paused.
+type PausedSessionsResponse struct {
+	Sessions []ChatSessionState `json:"sessions"`
+	Count    int                `json:"count"`
+}
+
+// SessionScopeParams holds optional tenant/project scoping query params for session endpoints.
+type SessionScopeParams struct {
+	ProjectID string
+	TenantID  string
+}
+
+// ListPausedSessionsParams holds optional query filters for GET /api/v1/agents/sessions/paused.
+type ListPausedSessionsParams struct {
+	Limit     int
+	ProjectID string
+	TenantID  string
+}
+
+// SessionPauseRequest is the request body for POST /api/v1/agents/sessions/{id}/pause.
+type SessionPauseRequest struct {
+	DurationMinutes int    `json:"duration_minutes,omitempty"`
+	Reason          string `json:"reason,omitempty"`
+	AssignedTo      string `json:"assigned_to,omitempty"`
+}
+
+// SessionHumanReplyRequest is the request body for POST /api/v1/agents/sessions/{id}/human-reply.
+type SessionHumanReplyRequest struct {
+	Message            string `json:"message"`
+	SenderName         string `json:"sender_name,omitempty"`
+	ExtendPauseMinutes int    `json:"extend_pause_minutes,omitempty"`
+}
+
+// SessionHumanReplyResponse is returned by POST /api/v1/agents/sessions/{id}/human-reply.
+type SessionHumanReplyResponse struct {
+	Session            ChatSessionState    `json:"session"`
+	Message            *ChatSessionMessage `json:"message,omitempty"`
+	DeliveredToChannel bool                `json:"delivered_to_channel"`
+	DeliveryError      string              `json:"delivery_error,omitempty"`
+}
+
+// PublicChatUpdateMessage represents a human reply delivered to a public chat channel.
+type PublicChatUpdateMessage struct {
+	ID         string `json:"id"`
+	Role       string `json:"role"`
+	Content    string `json:"content"`
+	SenderName string `json:"sender_name,omitempty"`
+	CreatedAt  string `json:"created_at"`
+}
+
+// PublicChatUpdatesParams holds query parameters for GET /api/v1/public/chat/updates.
+type PublicChatUpdatesParams struct {
+	VisitorID string
+	ChannelID string
+	Since     string
+}
+
+// PublicChatUpdatesResponse is returned by GET /api/v1/public/chat/updates.
+type PublicChatUpdatesResponse struct {
+	SessionID     string                    `json:"session_id"`
+	HandoffStatus string                    `json:"handoff_status"`
+	IsAIPaused    bool                      `json:"is_ai_paused"`
+	AIPausedUntil string                    `json:"ai_paused_until,omitempty"`
+	Messages      []PublicChatUpdateMessage `json:"messages"`
 }
 
 // ModelCatalogResponse is returned by GET /api/v1/models.

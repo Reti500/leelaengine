@@ -96,3 +96,37 @@ func TestPublicChatClientConfigSendAndStream(t *testing.T) {
 		t.Fatalf("unexpected stream data: chunk=%v summary=%v", chunk, summary)
 	}
 }
+
+func TestPublicChatClientGetUpdates(t *testing.T) {
+	var gotURI string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotURI = r.URL.RequestURI()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"session_id":"vis_9","handoff_status":"human_active","is_ai_paused":true,"messages":[{"id":"m1","role":"human","content":"Hola","sender_name":"Ana","created_at":"2026-12-26T18:00:00Z"}]}`))
+	}))
+	defer srv.Close()
+
+	client, err := NewPublicChatClient(
+		WithPublicKey("lk_pub_updates"),
+		WithChannelID("ch_demo"),
+		WithPublicBaseURL(srv.URL),
+	)
+	if err != nil {
+		t.Fatalf("NewPublicChatClient: %v", err)
+	}
+
+	upd, err := client.GetUpdates(context.Background(), PublicChatUpdatesParams{
+		VisitorID: "vis_9",
+		Since:     "2026-12-26T17:59:00Z",
+	})
+	if err != nil {
+		t.Fatalf("GetUpdates: %v", err)
+	}
+	if !upd.IsAIPaused || len(upd.Messages) != 1 || upd.Messages[0].SenderName != "Ana" {
+		t.Fatalf("unexpected updates payload: %+v", upd)
+	}
+	wantURI := "/api/v1/public/chat/updates?channel_id=ch_demo&since=2026-12-26T17%3A59%3A00Z&visitor_id=vis_9"
+	if gotURI != wantURI {
+		t.Fatalf("want URI %q, got %q", wantURI, gotURI)
+	}
+}

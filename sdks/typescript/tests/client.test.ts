@@ -164,4 +164,58 @@ describe("LeelaClient", () => {
       );
     }
   });
+
+  it("supports live human handoff session endpoints", async () => {
+    const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
+    const client = new LeelaClient({
+      apiKey: "lk_live_handoff",
+      baseUrl: "https://api.example.com",
+      fetch: async (input, init) => {
+        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+        calls.push({ method: init?.method ?? "GET", url: String(input), body });
+        return jsonResponse({
+          sessions: [],
+          count: 0,
+          session_id: "ses_1",
+          is_ai_paused: true,
+          delivered_to_channel: true,
+          session: { session_id: "ses_1", is_ai_paused: true, messages: [] },
+        });
+      },
+    });
+
+    await client.agents.listPausedSessions({ limit: 25, project_id: "prj_1" });
+    await client.agents.getSessionState("ses/1", { project_id: "prj_1" });
+    await client.agents.pauseSession(
+      "ses/1",
+      { duration_minutes: 45, reason: "vip_escalation", assigned_to: "op_1" },
+      { project_id: "prj_1" }
+    );
+    await client.agents.sendHumanReply(
+      "ses/1",
+      { message: "Hola, soy Carlos.", sender_name: "Carlos" },
+      { project_id: "prj_1" }
+    );
+    await client.agents.resumeSession("ses/1", { project_id: "prj_1" });
+
+    assert.deepEqual(
+      calls.map((c) => `${c.method} ${c.url}`),
+      [
+        "GET https://api.example.com/api/v1/agents/sessions/paused?limit=25&project_id=prj_1",
+        "GET https://api.example.com/api/v1/agents/sessions/ses%2F1/state?project_id=prj_1",
+        "POST https://api.example.com/api/v1/agents/sessions/ses%2F1/pause?project_id=prj_1",
+        "POST https://api.example.com/api/v1/agents/sessions/ses%2F1/human-reply?project_id=prj_1",
+        "POST https://api.example.com/api/v1/agents/sessions/ses%2F1/resume?project_id=prj_1",
+      ]
+    );
+    assert.deepEqual(calls[2]?.body, {
+      duration_minutes: 45,
+      reason: "vip_escalation",
+      assigned_to: "op_1",
+    });
+    assert.deepEqual(calls[3]?.body, {
+      message: "Hola, soy Carlos.",
+      sender_name: "Carlos",
+    });
+  });
 });

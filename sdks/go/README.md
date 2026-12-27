@@ -69,6 +69,18 @@ if err := stream.Err(); err != nil {
 }
 ```
 
+### Live Handoff to Human
+
+```go
+paused, err := client.Agents.ListPausedSessions(ctx, &leela.ListPausedSessionsParams{ProjectID: "prj_1"})
+_, err = client.Agents.PauseSession(ctx, "usr_42", leela.SessionPauseRequest{DurationMinutes: 30, Reason: "billing"}, nil)
+_, err = client.Agents.SendHumanReply(ctx, "usr_42", leela.SessionHumanReplyRequest{
+	Message:    "Hi, I am Ana from support.",
+	SenderName: "Ana",
+}, nil)
+_, err = client.Agents.ResumeSession(ctx, "usr_42", nil)
+```
+
 ### Webhook Signature Verification (Standard Webhooks HMAC-SHA256)
 
 ```go

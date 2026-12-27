@@ -58,6 +58,18 @@ const models = await leela.models.list();
 const tips = await leela.bestPractices.get("en");
 ```
 
+### Live Handoff to Human
+
+```ts
+const paused = await leela.agents.listPausedSessions({ project_id: "prj_1" });
+await leela.agents.pauseSession("usr_42", { duration_minutes: 30, reason: "billing" });
+await leela.agents.sendHumanReply("usr_42", {
+  message: "Hi, I am Ana from support.",
+  sender_name: "Ana",
+});
+await leela.agents.resumeSession("usr_42");
+```
+
 ### Webhook Signature Verification (Standard Webhooks HMAC-SHA256)
 
 ```ts

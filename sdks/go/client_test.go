@@ -226,3 +226,64 @@ func TestClientEndpointsAndErrorMapping(t *testing.T) {
 		}
 	}
 }
+
+func TestClientHumanHandoffEndpoints(t *testing.T) {
+	var calls []string
+	var pauseBody map[string]any
+	var replyBody map[string]any
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.RequestURI())
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/pause") {
+			_ = json.NewDecoder(r.Body).Decode(&pauseBody)
+		}
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/human-reply") {
+			_ = json.NewDecoder(r.Body).Decode(&replyBody)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"sessions":[],"count":0,"session_id":"ses/1","is_ai_paused":true,"delivered_to_channel":true,"session":{"session_id":"ses/1","is_ai_paused":true,"messages":[]}}`))
+	}))
+	defer srv.Close()
+
+	client, err := NewClient("lk_live_hh", WithBaseURL(srv.URL))
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	ctx := context.Background()
+	scope := &SessionScopeParams{ProjectID: "prj_1"}
+
+	if _, err := client.Agents.ListPausedSessions(ctx, &ListPausedSessionsParams{Limit: 25, ProjectID: "prj_1"}); err != nil {
+		t.Fatalf("ListPausedSessions: %v", err)
+	}
+	if _, err := client.Agents.GetSessionState(ctx, "ses/1", scope); err != nil {
+		t.Fatalf("GetSessionState: %v", err)
+	}
+	if _, err := client.Agents.PauseSession(ctx, "ses/1", SessionPauseRequest{DurationMinutes: 45, Reason: "vip"}, scope); err != nil {
+		t.Fatalf("PauseSession: %v", err)
+	}
+	if _, err := client.Agents.SendHumanReply(ctx, "ses/1", SessionHumanReplyRequest{Message: "Hola", SenderName: "Carlos"}, scope); err != nil {
+		t.Fatalf("SendHumanReply: %v", err)
+	}
+	if _, err := client.Agents.ResumeSession(ctx, "ses/1", scope); err != nil {
+		t.Fatalf("ResumeSession: %v", err)
+	}
+
+	expected := []string{
+		"GET /api/v1/agents/sessions/paused?limit=25&project_id=prj_1",
+		"GET /api/v1/agents/sessions/ses%2F1/state?project_id=prj_1",
+		"POST /api/v1/agents/sessions/ses%2F1/pause?project_id=prj_1",
+		"POST /api/v1/agents/sessions/ses%2F1/human-reply?project_id=prj_1",
+		"POST /api/v1/agents/sessions/ses%2F1/resume?project_id=prj_1",
+	}
+	if len(calls) != len(expected) {
+		t.Fatalf("expected %d calls, got %d (%v)", len(expected), len(calls), calls)
+	}
+	for i := range expected {
+		if calls[i] != expected[i] {
+			t.Fatalf("call %d: want %q, got %q", i, expected[i], calls[i])
+		}
+	}
+	if pauseBody["reason"] != "vip" || replyBody["sender_name"] != "Carlos" {
+		t.Fatalf("unexpected request bodies: pause=%v reply=%v", pauseBody, replyBody)
+	}
+}

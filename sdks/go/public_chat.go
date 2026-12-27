@@ -138,6 +138,29 @@ func (c *PublicChatClient) Send(ctx context.Context, req PublicChatRequest) (*Pu
 	return &out, nil
 }
 
+// GetUpdates polls human operator replies and pause state for a public chat visitor.
+func (c *PublicChatClient) GetUpdates(ctx context.Context, params PublicChatUpdatesParams) (*PublicChatUpdatesResponse, error) {
+	q := make(url.Values)
+	if params.VisitorID != "" {
+		q.Set("visitor_id", params.VisitorID)
+	}
+	resolvedChannel := strings.TrimSpace(params.ChannelID)
+	if resolvedChannel == "" {
+		resolvedChannel = c.defaultChannelID
+	}
+	if resolvedChannel != "" {
+		q.Set("channel_id", resolvedChannel)
+	}
+	if params.Since != "" {
+		q.Set("since", params.Since)
+	}
+	var out PublicChatUpdatesResponse
+	if err := c.transport.doJSON(ctx, http.MethodGet, "/api/v1/public/chat/updates", q, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // Stream opens an SSE stream against POST /api/v1/public/chat/stream.
 func (c *PublicChatClient) Stream(ctx context.Context, req PublicChatRequest) (*EventStream, error) {
 	if req.ChannelID == "" {

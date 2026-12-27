@@ -260,6 +260,81 @@ func (s *AgentsService) ClearSession(ctx context.Context, sessionID string) (map
 	return out, nil
 }
 
+func buildSessionScopeQuery(params *SessionScopeParams) url.Values {
+	q := make(url.Values)
+	if params == nil {
+		return q
+	}
+	if params.ProjectID != "" {
+		q.Set("project_id", params.ProjectID)
+	}
+	if params.TenantID != "" {
+		q.Set("tenant_id", params.TenantID)
+	}
+	return q
+}
+
+// ListPausedSessions returns sessions currently paused or waiting for a human operator.
+func (s *AgentsService) ListPausedSessions(ctx context.Context, params *ListPausedSessionsParams) (*PausedSessionsResponse, error) {
+	q := make(url.Values)
+	if params != nil {
+		if params.Limit > 0 {
+			q.Set("limit", fmt.Sprintf("%d", params.Limit))
+		}
+		if params.ProjectID != "" {
+			q.Set("project_id", params.ProjectID)
+		}
+		if params.TenantID != "" {
+			q.Set("tenant_id", params.TenantID)
+		}
+	}
+	var out PausedSessionsResponse
+	if err := s.tr.doJSON(ctx, http.MethodGet, "/api/v1/agents/sessions/paused", q, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetSessionState fetches live handoff status and recent messages for a session.
+func (s *AgentsService) GetSessionState(ctx context.Context, sessionID string, params *SessionScopeParams) (*ChatSessionState, error) {
+	var out ChatSessionState
+	path := "/api/v1/agents/sessions/" + url.PathEscape(sessionID) + "/state"
+	if err := s.tr.doJSON(ctx, http.MethodGet, path, buildSessionScopeQuery(params), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// PauseSession manually pauses AI responses in a session for human attention.
+func (s *AgentsService) PauseSession(ctx context.Context, sessionID string, req SessionPauseRequest, params *SessionScopeParams) (*ChatSessionState, error) {
+	var out ChatSessionState
+	path := "/api/v1/agents/sessions/" + url.PathEscape(sessionID) + "/pause"
+	if err := s.tr.doJSON(ctx, http.MethodPost, path, buildSessionScopeQuery(params), req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ResumeSession hands control of a paused session back to the AI assistant.
+func (s *AgentsService) ResumeSession(ctx context.Context, sessionID string, params *SessionScopeParams) (*ChatSessionState, error) {
+	var out ChatSessionState
+	path := "/api/v1/agents/sessions/" + url.PathEscape(sessionID) + "/resume"
+	if err := s.tr.doJSON(ctx, http.MethodPost, path, buildSessionScopeQuery(params), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SendHumanReply appends an operator reply and delivers it to the connected channel when available.
+func (s *AgentsService) SendHumanReply(ctx context.Context, sessionID string, req SessionHumanReplyRequest, params *SessionScopeParams) (*SessionHumanReplyResponse, error) {
+	var out SessionHumanReplyResponse
+	path := "/api/v1/agents/sessions/" + url.PathEscape(sessionID) + "/human-reply"
+	if err := s.tr.doJSON(ctx, http.MethodPost, path, buildSessionScopeQuery(params), req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // RAGService groups document memory endpoints.
 type RAGService struct {
 	tr *transport

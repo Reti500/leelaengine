@@ -15,6 +15,8 @@ import type {
   PublicChatRequest,
   PublicChatResponse,
   PublicChatStreamEvent,
+  PublicChatUpdatesParams,
+  PublicChatUpdatesResponse,
   RequestOptions,
 } from "./types.js";
 
@@ -99,6 +101,22 @@ export class LeelaPublicChatClient {
       method: "POST",
       path: "/api/v1/public/chat",
       body: payload,
+      options,
+    });
+  }
+
+  public async getUpdates(
+    params?: PublicChatUpdatesParams,
+    options?: RequestOptions
+  ): Promise<PublicChatUpdatesResponse> {
+    return requestJson<PublicChatUpdatesResponse>(this.transport, {
+      method: "GET",
+      path: "/api/v1/public/chat/updates",
+      query: {
+        visitor_id: params?.visitor_id,
+        channel_id: params?.channel_id ?? this.defaultChannelId,
+        since: params?.since,
+      },
       options,
     });
   }
