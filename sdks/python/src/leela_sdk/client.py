@@ -15,13 +15,16 @@ from .types import (
     BatchTaskItem,
     BestPracticesResponse,
     ChatHistoryMessage,
+    ChatSessionState,
     ChunkingStrategy,
     EnqueueBatchResponse,
     MediaAttachment,
     ModelCatalogResponse,
+    PausedSessionsResponse,
     RagDocumentSummary,
     RagIngestResponse,
     RagQueryResponse,
+    SessionHumanReplyResponse,
     StreamEvent,
     TaskResponse,
 )
@@ -297,6 +300,86 @@ class _AgentsResource:
     def clear_session(self, session_id: str) -> dict[str, Any]:
         path = f"/api/v1/agents/sessions/{quote(session_id, safe='')}"
         return self._client._request_json("DELETE", path)
+
+    def list_paused_sessions(
+        self,
+        *,
+        limit: int = 50,
+        project_id: str | None = None,
+        tenant_id: str | None = None,
+    ) -> PausedSessionsResponse:
+        params: dict[str, str] = {"limit": str(limit)}
+        if project_id is not None:
+            params["project_id"] = project_id
+        if tenant_id is not None:
+            params["tenant_id"] = tenant_id
+        return self._client._request_json(
+            "GET", "/api/v1/agents/sessions/paused", params=params
+        )
+
+    def get_session_state(
+        self,
+        session_id: str,
+        *,
+        project_id: str | None = None,
+        tenant_id: str | None = None,
+    ) -> ChatSessionState:
+        params = _build_list_docs_params(project_id=project_id, tenant_id=tenant_id)
+        path = f"/api/v1/agents/sessions/{quote(session_id, safe='')}/state"
+        return self._client._request_json("GET", path, params=params or None)
+
+    def pause_session(
+        self,
+        session_id: str,
+        *,
+        duration_minutes: int = 30,
+        reason: str | None = None,
+        assigned_to: str | None = None,
+        project_id: str | None = None,
+        tenant_id: str | None = None,
+    ) -> ChatSessionState:
+        params = _build_list_docs_params(project_id=project_id, tenant_id=tenant_id)
+        body: dict[str, Any] = {"duration_minutes": duration_minutes}
+        if reason is not None:
+            body["reason"] = reason
+        if assigned_to is not None:
+            body["assigned_to"] = assigned_to
+        path = f"/api/v1/agents/sessions/{quote(session_id, safe='')}/pause"
+        return self._client._request_json(
+            "POST", path, params=params or None, json_body=body
+        )
+
+    def resume_session(
+        self,
+        session_id: str,
+        *,
+        project_id: str | None = None,
+        tenant_id: str | None = None,
+    ) -> ChatSessionState:
+        params = _build_list_docs_params(project_id=project_id, tenant_id=tenant_id)
+        path = f"/api/v1/agents/sessions/{quote(session_id, safe='')}/resume"
+        return self._client._request_json("POST", path, params=params or None)
+
+    def send_human_reply(
+        self,
+        session_id: str,
+        message: str,
+        *,
+        sender_name: str | None = None,
+        extend_pause_minutes: int | None = None,
+        project_id: str | None = None,
+        tenant_id: str | None = None,
+    ) -> SessionHumanReplyResponse:
+        params = _build_list_docs_params(project_id=project_id, tenant_id=tenant_id)
+        body: dict[str, Any] = {"message": message}
+        if sender_name is not None:
+            body["sender_name"] = sender_name
+        if extend_pause_minutes is not None:
+            body["extend_pause_minutes"] = extend_pause_minutes
+        path = f"/api/v1/agents/sessions/{quote(session_id, safe='')}/human-reply"
+        return self._client._request_json(
+            "POST", path, params=params or None, json_body=body
+        )
 
 
 class _RagResource:
@@ -647,6 +730,86 @@ class _AsyncAgentsResource:
     async def clear_session(self, session_id: str) -> dict[str, Any]:
         path = f"/api/v1/agents/sessions/{quote(session_id, safe='')}"
         return await self._client._request_json("DELETE", path)
+
+    async def list_paused_sessions(
+        self,
+        *,
+        limit: int = 50,
+        project_id: str | None = None,
+        tenant_id: str | None = None,
+    ) -> PausedSessionsResponse:
+        params: dict[str, str] = {"limit": str(limit)}
+        if project_id is not None:
+            params["project_id"] = project_id
+        if tenant_id is not None:
+            params["tenant_id"] = tenant_id
+        return await self._client._request_json(
+            "GET", "/api/v1/agents/sessions/paused", params=params
+        )
+
+    async def get_session_state(
+        self,
+        session_id: str,
+        *,
+        project_id: str | None = None,
+        tenant_id: str | None = None,
+    ) -> ChatSessionState:
+        params = _build_list_docs_params(project_id=project_id, tenant_id=tenant_id)
+        path = f"/api/v1/agents/sessions/{quote(session_id, safe='')}/state"
+        return await self._client._request_json("GET", path, params=params or None)
+
+    async def pause_session(
+        self,
+        session_id: str,
+        *,
+        duration_minutes: int = 30,
+        reason: str | None = None,
+        assigned_to: str | None = None,
+        project_id: str | None = None,
+        tenant_id: str | None = None,
+    ) -> ChatSessionState:
+        params = _build_list_docs_params(project_id=project_id, tenant_id=tenant_id)
+        body: dict[str, Any] = {"duration_minutes": duration_minutes}
+        if reason is not None:
+            body["reason"] = reason
+        if assigned_to is not None:
+            body["assigned_to"] = assigned_to
+        path = f"/api/v1/agents/sessions/{quote(session_id, safe='')}/pause"
+        return await self._client._request_json(
+            "POST", path, params=params or None, json_body=body
+        )
+
+    async def resume_session(
+        self,
+        session_id: str,
+        *,
+        project_id: str | None = None,
+        tenant_id: str | None = None,
+    ) -> ChatSessionState:
+        params = _build_list_docs_params(project_id=project_id, tenant_id=tenant_id)
+        path = f"/api/v1/agents/sessions/{quote(session_id, safe='')}/resume"
+        return await self._client._request_json("POST", path, params=params or None)
+
+    async def send_human_reply(
+        self,
+        session_id: str,
+        message: str,
+        *,
+        sender_name: str | None = None,
+        extend_pause_minutes: int | None = None,
+        project_id: str | None = None,
+        tenant_id: str | None = None,
+    ) -> SessionHumanReplyResponse:
+        params = _build_list_docs_params(project_id=project_id, tenant_id=tenant_id)
+        body: dict[str, Any] = {"message": message}
+        if sender_name is not None:
+            body["sender_name"] = sender_name
+        if extend_pause_minutes is not None:
+            body["extend_pause_minutes"] = extend_pause_minutes
+        path = f"/api/v1/agents/sessions/{quote(session_id, safe='')}/human-reply"
+        return await self._client._request_json(
+            "POST", path, params=params or None, json_body=body
+        )
 
 
 class _AsyncRagResource:

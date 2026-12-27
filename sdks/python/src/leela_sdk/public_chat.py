@@ -9,7 +9,12 @@ import httpx
 from .client import DEFAULT_BASE_URL, DEFAULT_TIMEOUT, _normalize_base_url
 from .errors import LeelaConfigError, raise_for_http_error
 from .sse import aiter_sse_lines, iter_sse_lines
-from .types import PublicChannelConfig, PublicChatResponse, StreamEvent
+from .types import (
+    PublicChannelConfig,
+    PublicChatResponse,
+    PublicChatUpdatesResponse,
+    StreamEvent,
+)
 
 _FORBIDDEN_PUBLIC_PREFIXES = ("lk_live_", "lk_test_", "lk_mcp_")
 
@@ -104,6 +109,30 @@ class LeelaPublicChatClient:
         path = "/api/v1/public/chat"
         url = path if self._owns_client else f"{self._base_url}{path}"
         response = self._http.post(url, json=body, headers=self._extra_headers)
+        if response.is_error:
+            raise_for_http_error(response)
+        return response.json()
+
+    def get_updates(
+        self,
+        *,
+        visitor_id: str | None = None,
+        channel_id: str | None = None,
+        since: str | None = None,
+    ) -> PublicChatUpdatesResponse:
+        params: dict[str, str] = {}
+        if visitor_id is not None:
+            params["visitor_id"] = visitor_id
+        resolved_channel = channel_id or self._default_channel_id
+        if resolved_channel is not None:
+            params["channel_id"] = resolved_channel
+        if since is not None:
+            params["since"] = since
+        path = "/api/v1/public/chat/updates"
+        url = path if self._owns_client else f"{self._base_url}{path}"
+        response = self._http.get(
+            url, params=params or None, headers=self._extra_headers
+        )
         if response.is_error:
             raise_for_http_error(response)
         return response.json()
@@ -205,6 +234,30 @@ class AsyncLeelaPublicChatClient:
         path = "/api/v1/public/chat"
         url = path if self._owns_client else f"{self._base_url}{path}"
         response = await self._http.post(url, json=body, headers=self._extra_headers)
+        if response.is_error:
+            raise_for_http_error(response)
+        return response.json()
+
+    async def get_updates(
+        self,
+        *,
+        visitor_id: str | None = None,
+        channel_id: str | None = None,
+        since: str | None = None,
+    ) -> PublicChatUpdatesResponse:
+        params: dict[str, str] = {}
+        if visitor_id is not None:
+            params["visitor_id"] = visitor_id
+        resolved_channel = channel_id or self._default_channel_id
+        if resolved_channel is not None:
+            params["channel_id"] = resolved_channel
+        if since is not None:
+            params["since"] = since
+        path = "/api/v1/public/chat/updates"
+        url = path if self._owns_client else f"{self._base_url}{path}"
+        response = await self._http.get(
+            url, params=params or None, headers=self._extra_headers
+        )
         if response.is_error:
             raise_for_http_error(response)
         return response.json()

@@ -192,3 +192,84 @@ async def test_async_client_parity() -> None:
         "GET /api/v1/models",
         "GET /api/v1/best-practices",
     ]
+
+
+def test_sync_human_handoff_endpoints() -> None:
+    calls: list[tuple[str, dict[str, object] | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = (
+            json.loads(request.content.decode("utf-8"))
+            if request.content
+            else None
+        )
+        calls.append((f"{request.method} {request.url}", body))
+        return _json_response(
+            {
+                "sessions": [],
+                "count": 0,
+                "session_id": "ses/1",
+                "is_ai_paused": True,
+                "delivered_to_channel": True,
+                "session": {"session_id": "ses/1", "is_ai_paused": True, "messages": []},
+            }
+        )
+
+    with LeelaClient(
+        "lk_live_hh",
+        base_url="https://api.example.com",
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        client.agents.list_paused_sessions(limit=25, project_id="prj_1")
+        client.agents.get_session_state("ses/1", project_id="prj_1")
+        client.agents.pause_session(
+            "ses/1",
+            duration_minutes=45,
+            reason="vip",
+            assigned_to="op_1",
+            project_id="prj_1",
+        )
+        client.agents.send_human_reply(
+            "ses/1",
+            "Hola, soy Carlos.",
+            sender_name="Carlos",
+            project_id="prj_1",
+        )
+        client.agents.resume_session("ses/1", project_id="prj_1")
+
+    assert [c[0] for c in calls] == [
+        "GET https://api.example.com/api/v1/agents/sessions/paused?limit=25&project_id=prj_1",
+        "GET https://api.example.com/api/v1/agents/sessions/ses%2F1/state?project_id=prj_1",
+        "POST https://api.example.com/api/v1/agents/sessions/ses%2F1/pause?project_id=prj_1",
+        "POST https://api.example.com/api/v1/agents/sessions/ses%2F1/human-reply?project_id=prj_1",
+        "POST https://api.example.com/api/v1/agents/sessions/ses%2F1/resume?project_id=prj_1",
+    ]
+    assert calls[2][1] == {"duration_minutes": 45, "reason": "vip", "assigned_to": "op_1"}
+    assert calls[3][1] == {"message": "Hola, soy Carlos.", "sender_name": "Carlos"}
+
+
+async def test_async_human_handoff_endpoints() -> None:
+    calls: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(f"{request.method} {request.url.path}")
+        return _json_response({"sessions": [], "count": 0, "is_ai_paused": True})
+
+    async with AsyncLeelaClient(
+        "lk_live_hh_async",
+        base_url="https://api.example.com",
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        await client.agents.list_paused_sessions(project_id="prj_1")
+        await client.agents.get_session_state("ses_1")
+        await client.agents.pause_session("ses_1", reason="support")
+        await client.agents.send_human_reply("ses_1", "Hola", sender_name="Ana")
+        await client.agents.resume_session("ses_1")
+
+    assert calls == [
+        "GET /api/v1/agents/sessions/paused",
+        "GET /api/v1/agents/sessions/ses_1/state",
+        "POST /api/v1/agents/sessions/ses_1/pause",
+        "POST /api/v1/agents/sessions/ses_1/human-reply",
+        "POST /api/v1/agents/sessions/ses_1/resume",
+    ]

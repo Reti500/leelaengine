@@ -53,6 +53,9 @@ class AgentInvokeResponse(TypedDict, total=False):
     total_tokens: int
     total_thoughts_tokens: int
     context_token_breakdown: dict[str, int]
+    handoff_requested: bool
+    handoff_reason: str | None
+    paused_for_human: bool
 
 
 class ActionConfirmResponse(TypedDict, total=False):
@@ -198,8 +201,62 @@ class PublicChatResponse(TypedDict, total=False):
     session_id: str
     sources: list[PublicChatSource]
     hitl_pending: bool
+    handoff_requested: bool
+    paused_for_human: bool
     total_tokens: int
     show_branding: bool
+
+
+class ChatSessionMessage(TypedDict, total=False):
+    id: str
+    role: str
+    content: str
+    sender_name: str | None
+    created_at: str
+
+
+class ChatSessionState(TypedDict, total=False):
+    tenant_id: str
+    project_id: str
+    session_id: str
+    handoff_status: str
+    is_ai_paused: bool
+    ai_paused_until: str | None
+    pause_reason: str | None
+    assigned_to: str | None
+    channel_type: str | None
+    channel_id: str | None
+    external_contact_id: str | None
+    updated_at: str | None
+    messages: list[ChatSessionMessage]
+
+
+class PausedSessionsResponse(TypedDict, total=False):
+    sessions: list[ChatSessionState]
+    count: int
+
+
+class SessionHumanReplyResponse(TypedDict, total=False):
+    session: ChatSessionState
+    message: ChatSessionMessage | None
+    delivered_to_channel: bool
+    delivery_error: str | None
+
+
+class PublicChatUpdateMessage(TypedDict, total=False):
+    id: str
+    role: str
+    content: str
+    sender_name: str | None
+    created_at: str
+
+
+class PublicChatUpdatesResponse(TypedDict, total=False):
+    session_id: str
+    handoff_status: str
+    is_ai_paused: bool
+    ai_paused_until: str | None
+    messages: list[PublicChatUpdateMessage]
 
 
 class ModelCatalogResponse(TypedDict, total=False):

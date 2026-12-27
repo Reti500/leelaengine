@@ -71,6 +71,20 @@ ok = verify_webhook_signature(
 )
 ```
 
+## Live Handoff to Human
+
+```python
+with LeelaClient("lk_live_your_api_key") as leela:
+    paused = leela.agents.list_paused_sessions(project_id="prj_1")
+    leela.agents.pause_session("usr_42", duration_minutes=30, reason="billing")
+    leela.agents.send_human_reply(
+        "usr_42",
+        "Hi, I am Ana from support.",
+        sender_name="Ana",
+    )
+    leela.agents.resume_session("usr_42")
+```
+
 ## Local Development
 
 ```bash
